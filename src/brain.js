@@ -6,6 +6,8 @@
 // dopamine-gated rule. There is no gradient and no backward pass.
 
 export const R_MAX = 165, SIGMA = 12, M_INH = 10.63;   // Olsen & Wilson 2010
+// sparsity sets the APL threshold at that quantile of the Kenyon-cell drive;
+// the per-cell APL weighting then lets about 7% of cells through, not 3%.
 export const DEFAULTS = { sparsity: 0.03, wMin: 0.02, wMax: 2.5, vScale: 0.35 };
 
 export function parseConnectome(buf) {

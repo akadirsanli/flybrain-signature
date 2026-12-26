@@ -52,7 +52,6 @@ def main(assets, feats):
     full = json.load(open(f"{os.path.dirname(assets)}/ds/connectome.json"))
     half = dict(full, halves=[h for h in full["halves"] if h["side"] == meta["side"]])
 
-    B.W_MAX, B.SPARSITY = 2.5, 0.03
     py = B.Brain(half, n_classes=5, gain=gain)
     trials = [[int(i), int(i % 5), 0.3] for i in range(len(X))] * 3
 

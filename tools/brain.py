@@ -15,8 +15,9 @@ import numpy as np
 
 # Olsen & Wilson 2010, divisive normalisation at the antennal lobe
 R_MAX, SIGMA, M_INH = 165.0, 12.0, 10.63
-SPARSITY = 0.06          # fraction of Kenyon cells the APL lets through
-W_MIN, W_MAX = 0.02, 1.0
+SPARSITY = 0.03          # sets the APL threshold at this quantile of the KC drive;
+#                          per-cell APL weighting then lets ~7% through, not 3%
+W_MIN, W_MAX = 0.02, 2.5  # KC->MBON plasticity is bidirectional, so W_MAX > 1
 V_SCALE = 0.35           # depression that counts as a fully learned association
 
 
