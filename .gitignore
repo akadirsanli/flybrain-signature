@@ -1,0 +1,6 @@
+data/
+ds/
+assets/
+__pycache__/
+node_modules/
+*.pyc
