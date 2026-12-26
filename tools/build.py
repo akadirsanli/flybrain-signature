@@ -1,6 +1,6 @@
 """Build the single-file page: src/*.js + the assets, inlined into one HTML file.
 
-Usage: python3 tools/build.py <assets_dir> <out.html>
+Usage: python3 tools/build.py <assets_dir> <out.html>   (out.html is index.html)
 """
 import base64
 import gzip

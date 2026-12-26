@@ -12,8 +12,10 @@ during training is the strength of individual Kenyon-cell→output-neuron
 synapses, and they change under the same local, dopamine-gated rule the animal
 uses.
 
-**[`flybrain.html`](flybrain.html) — open it in a browser.** Press *Train the
-fly*.
+**[Open it in your browser](https://akadirsanli.github.io/flybrain-signature/)**
+— or download [`index.html`](index.html) and double-click it. Press *Train the
+fly*. There is no server, no build step and nothing to install: the page runs
+entirely in the browser, offline, from that one file.
 
 ---
 
@@ -125,7 +127,7 @@ releases the behaviour.
 ## Repository layout
 
 ```
-flybrain.html          the deliverable: one file, no dependencies, ~790 KB
+index.html             the deliverable: one file, no dependencies, ~790 KB
 src/
   index.html           page shell and styles
   sensor.js            the 56 fixed input filters
@@ -143,7 +145,7 @@ tools/
   export_assets.py     pack the browser assets
   export_bench.py      flatten the full crop set for the benchmark
   benchmark.mjs        the honest numbers
-  build.py             inline everything into flybrain.html
+  build.py             inline everything into index.html
 test/
   test_sensor.py       sensor.js vs features.py on real crops
   test_brain.py        brain.js vs brain.py: KC codes, drives, post-learning state
@@ -165,11 +167,11 @@ python3 tools/export_connectome.py data ds/connectome.json
 python3 tools/make_dataset.py data ds          # -> ds/marks.npz
 python3 tools/features.py ds                   # 56 channels -> ds/feat.npz
 python3 tools/export_assets.py data ds assets
-python3 tools/build.py assets flybrain.html
+python3 tools/build.py assets index.html
 
 python3 test/test_sensor.py ds assets          # all three should print OK
 python3 test/test_brain.py ds assets
-node     test/test_page.mjs flybrain.html
+node     test/test_page.mjs index.html
 
 python3 tools/export_bench.py ds /tmp/bench.bin
 node     tools/benchmark.mjs assets /tmp/bench.bin 5

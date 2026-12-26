@@ -1,5 +1,5 @@
 // Open the built page in a real browser, train the fly, check it learns.
-// Run: node test/test_page.mjs [path/to/flybrain.html] [outdir]
+// Run: node test/test_page.mjs [path/to/index.html] [outdir]
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import path from 'path';
@@ -13,7 +13,7 @@ for (const p of ['playwright', '/opt/node-tools/node_modules/playwright', 'playw
 if (!chromium) throw new Error('playwright not found; npm i -D playwright');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const page_path = process.argv[2] || path.join(here, '..', 'flybrain.html');
+const page_path = process.argv[2] || path.join(here, '..', 'index.html');
 const outdir = process.argv[3] || '/tmp';
 
 const browser = await chromium.launch();
