@@ -90,6 +90,7 @@ async function boot() {
   SKEL = JSON.parse(dec.decode(await gunzip(ASSETS.skeleton)));
 
   preview();
+  buildDesk();
   buildHero(); buildControls(); buildResults(); buildScan(); buildDraw(); buildAnat(); buildMethod();
   evaluate(); redrawAll();
   $('#load').remove();
@@ -123,15 +124,19 @@ function oneTrial(remember) {
 }
 let last = null;
 
-// show one mark without learning from it, so the panel is never blank
+// Show one mark without learning from it, so the panel is never blank and the
+// desk keeps working while training is paused. Its own counter, because
+// BR.trials does not move when nothing is being learned.
+let previewN = 2;
 function preview() {
-  const by = trainIdx(), c = (BR.trials + 2) % CLASSES.length, pool = by[c];
+  const by = trainIdx(), c = previewN++ % CLASSES.length, pool = by[c];
   const i = pool[(rnd() * pool.length) | 0];
   BR.loadCode(CROPS.code[i]);
   const ev = Array.from(BR.evidence());
   let guess = 0;
   for (let k = 1; k < CLASSES.length; k++) if (ev[k] > ev[guess]) guess = k;
   last = { i, truth: c, guess, ev, dan: null, drive: Array.from(BR.driveBuf) };
+  return last;
 }
 
 function evaluate() {
@@ -171,6 +176,78 @@ function resetBrain(rewire) {
   if (rewire) { BR.shuffleKcToMbon(7); CROPS.code = CROPS.feat.map(f => BR.encode(f)); }
   curve = []; recent = []; last = null; seed = 12345;
   evaluate(); redrawAll();
+}
+
+// ------------------------------------------------------- the fly at its desk
+// One palette, lit like a desk under a lamp, so the scene reads the same in a
+// light and a dark page.
+const PAL = {
+  wall: '#141618', desk: '#4f3b2a', deskLine: 'rgba(0,0,0,.10)', deskEdge: '#38281b',
+  lamp: 'rgba(255,238,195,.17)', lampOut: 'rgba(255,238,195,0)', paper: '#f6f1e6', sheetEdge: 'rgba(0,0,0,.25)',
+  printLine: '#cdc7ba', trayLine: '#8d826f', dim: '#9a9184', stampWood: '#6b4b31',
+  flyBody: '#8a6436', flyBand: '#2a2118', flyThorax: '#5c4326', flyBristle: '#241c15',
+  flyWing: '#e8f1f4', flyWingEdge: '#8fa6ae', flyVein: '#93a7ae', flyEye: '#bf2a1e', flyEyeHi: '#ff8468',
+  flyLeg: '#2f2418', loupeRim: '#3e362e', loupeGlass: 'rgba(150,215,228,.30)',
+  brainBg: '#101113', skKC: '#482234', skMBON: '#11403b', skPN: '#1c3357',
+  skDAN: '#4a3312', skAPL: '#34312d',
+  kcOff: '#3b3431', kcOn: '#ff2d87', mbonOff: '#2c6a64', mbonOn: '#23e6cd',
+  danOn: '#ffb01f',
+};
+let desk, brainView, deskT = 0, deskExamined = 0;
+
+function buildDesk() {
+  $('#desk').innerHTML = `
+  <div class="panel" style="overflow:hidden">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
+      <div style="position:relative;line-height:0">
+        <canvas id="cDesk" style="width:100%;display:block"></canvas>
+        <span class="lab" style="position:absolute;left:12px;bottom:10px;color:#e8e2d6;line-height:1.3;background:rgba(14,13,12,.62);padding:4px 8px;border-radius:3px">THE DESK</span>
+      </div>
+      <div style="position:relative;line-height:0;border-left:1px solid var(--line)">
+        <canvas id="cBrain" style="width:100%;display:block"></canvas>
+        <span class="lab" style="position:absolute;left:12px;top:10px;color:#e8e2d6;line-height:1.3;background:rgba(14,13,12,.62);padding:4px 8px;border-radius:3px">ITS BRAIN, THIS INSTANT</span>
+      </div>
+    </div>
+  </div>
+  <p class="sub" style="margin-top:10px;max-width:72ch">Every dot on the right is one real neuron at its measured position in the
+  connectome: 2&thinsp;439 Kenyon cells, the 53 output neurons in teal, the dopaminergic neurons flashing amber as the
+  answer is marked. The lit cells are the ones that actually fired for the mark under the loupe. Nothing in this scene is
+  scripted &mdash; press <b>Train the fly</b> below and the stamps start coming out right.</p>`;
+
+  desk = new Desk($('#cDesk'), PAL);
+  brainView = new BrainView($('#cBrain'), SKEL, PAL, desk.W / desk.H);
+  addEventListener('resize', () => { desk.resize(); brainView.resize(); });
+  // a scene nobody is looking at should not burn a core
+  new IntersectionObserver(e => { desk.paused = !e[0].isIntersecting; },
+                           { threshold: 0 }).observe($('#desk'));
+  requestAnimationFrame(deskFrame);
+}
+
+function nextDeskTrial() {
+  const L = running ? oneTrial(true) : preview();
+  if (!L) return;
+  desk.setTrial({ px: CROPS.px[L.i], truth: L.truth, guess: L.guess,
+                  names: NICE, colour: COL[L.guess] });
+  desk.stamped = false;
+  deskExamined++;
+  desk.done = deskExamined;
+  brainView.fire(BR, L.guess, 0);
+}
+
+function deskFrame(ts) {
+  const dt = desk.paused ? 0 : Math.min(0.05, deskT ? (ts - deskT) / 1000 : 0.016);
+  deskT = ts;
+  if (!desk.paused && (!desk.trial || desk.t >= CYCLE)) nextDeskTrial();
+  if (!desk.stamped && phaseAt(desk.t)[0] === 'stamp') {
+    desk.stamped = true;
+    brainView.danFlash = 1;                       // the teaching signal arrives
+    brainView.hold = false;                       // and the code may fade now
+    desk.stack.unshift({ colour: desk.trial.colour });
+    if (desk.stack.length > 7) desk.stack.pop();
+  }
+  desk.draw(dt);
+  brainView.draw(dt);
+  requestAnimationFrame(deskFrame);
 }
 
 // ---------------------------------------------------------------- hero

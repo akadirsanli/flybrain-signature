@@ -109,7 +109,43 @@ def pack_pages(raw, ds, out, want=4):
     print(f"pages.png {os.path.getsize(out + '/pages.png')//1024} KB  {len(chosen)} documents")
 
 
-def pack_skeletons(raw, out, step=10, keep=60, min_len=4, min_step=9.0):
+def neuron_points(raw, conn, lo, sc):
+    """Where every neuron of the circuit sits, in the skeleton's own 2-D frame.
+
+    The annotation table gives one point on each neuron in voxels; times
+    (4, 4, 40) that is nanometres, the same units as the skeletons, and it lands
+    within about 100 nm of a skeleton node. So these are real positions, not a
+    layout: the dots in the page are where the cells actually are.
+    """
+    import pandas as pd
+    ann = pd.read_csv(f"{raw}/Supplemental_file1_neuron_annotations.tsv", sep="\t",
+                      low_memory=False, usecols=["root_id", "pos_x", "pos_y", "pos_z",
+                                                 "cell_class", "side"])
+    ann["root_id"] = ann.root_id.astype(str)
+    xyz = ann.set_index("root_id")[["pos_x", "pos_y", "pos_z"]]
+    h = next(x for x in conn["halves"] if x["side"] == SIDE)
+
+    def project(ids):
+        v = xyz.reindex(ids).values.astype(float) * np.array([4.0, 4.0, 40.0])
+        out, miss = [], 0
+        for p in v:
+            if np.isnan(p[0]):
+                out.append(None)
+                miss += 1
+            else:
+                out.append([round((p[0] - lo[0]) * sc), round((p[2] - lo[2]) * sc)])
+        return out, miss
+
+    kc, miss_kc = project(h["kc"])
+    mbon, miss_m = project([m["id"] for m in h["mbon"]])
+    side = ann[(ann.side == SIDE) & (ann.cell_class.isin(["DAN", "MBON"]))]
+    dan, _ = project(list(side[side.cell_class == "DAN"].root_id))
+    if miss_kc or miss_m:
+        print(f"  (no position for {miss_kc} KCs and {miss_m} MBONs)")
+    return dict(kc=kc, mbon=mbon, dan=[d for d in dan if d])
+
+
+def pack_skeletons(raw, out, conn, step=10, keep=60, min_len=4, min_step=9.0):
     """Real neuron skeletons -> simplified 2-D polylines, for the anatomical drawing."""
     sel = json.load(open(f"{raw}/sksel.json"))
     want, seen = {"KC": 26, "MBON": 10, "PN": 10, "DAN": 4, "APL": 1}, {}
@@ -177,16 +213,19 @@ def pack_skeletons(raw, out, step=10, keep=60, min_len=4, min_step=9.0):
         lines = [s for s in (simplify(l) for l in c["lines"]) if len(s) >= min_len]
         if lines:
             res.append(dict(tag=c["tag"], lines=lines))
-    json.dump(dict(cells=res, size=[round((hi[0] - lo[0]) * sc), round((hi[2] - lo[2]) * sc)]),
-              open(f"{out}/skeleton.json", "w"))
+    doc = dict(cells=res, size=[round((hi[0] - lo[0]) * sc), round((hi[2] - lo[2]) * sc)])
+    doc.update(neuron_points(raw, conn, lo, sc))
+    json.dump(doc, open(f"{out}/skeleton.json", "w"))
     print(f"skeleton.json {os.path.getsize(out + '/skeleton.json')//1024} KB  "
-          f"{len(res)} neurons, {sum(len(l) for c in res for l in c['lines'])} points")
+          f"{len(res)} drawn neurons, {sum(len(l) for c in res for l in c['lines'])} points, "
+          f"{len(doc['kc'])} KC + {len(doc['mbon'])} MBON + {len(doc['dan'])} DAN positions")
 
 
 if __name__ == "__main__":
     raw, ds, out = sys.argv[1:4]
     os.makedirs(out, exist_ok=True)
-    pack_connectome(json.load(open(f"{ds}/connectome.json")), out)
+    conn = json.load(open(f"{ds}/connectome.json"))
+    pack_connectome(conn, out)
     pack_crops(ds, out)
     pack_pages(raw, ds, out)
-    pack_skeletons(raw, out)
+    pack_skeletons(raw, out, conn)

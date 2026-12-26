@@ -9,7 +9,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MODULES = ["sensor.js", "brain.js", "proposals.js", "app.js"]
+MODULES = ["sensor.js", "brain.js", "proposals.js", "desk.js", "app.js"]
 ASSETS = [("connectome", "connectome.bin", True), ("meta", "connectome.json", True),
           ("crops", "crops.png", False), ("cropMeta", "crops.json", True),
           ("pages", "pages.png", False), ("pageMeta", "pages.json", False),

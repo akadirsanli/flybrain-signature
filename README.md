@@ -16,6 +16,17 @@ it works offline. No TensorFlow, no PyTorch, no gradient descent: the only thing
 that changes during training is the strength of individual Kenyon-cell→output
 synapses, under the same local, dopamine-gated rule the animal uses.
 
+![the fly at its desk, and its brain at the same instant](docs/desk.png)
+
+The fly works through the marks one at a time: it walks up, puts a loupe over
+the mark, and stamps an answer. Beside it, every dot is one real neuron at its
+**measured position in the connectome** — 2 439 Kenyon cells, the 53 output
+neurons in teal, the dopaminergic neurons flashing amber as the answer is
+marked. The lit cells are the ones that actually fired for the mark under the
+loupe, and the stamp carries the answer the brain gave *before* it was told
+anything. Nothing in the scene is scripted; it is the same trial the panel
+below it is reporting.
+
 ![the live training panel](docs/hero.png)
 
 ---
@@ -120,6 +131,11 @@ page → ink blobs → 56 fixed filters → 56 PNs → 2 439 KCs → 53 MBONs �
    measured by Olsen & Wilson (2010), `R·x^1.5 / (σ^1.5 + x^1.5 + (m·x̄)^1.5)`,
    which keeps a faint pencil mark and a heavy signature in the same working
    range.
+
+   The positions used to draw the brain come from the same annotation table:
+   one measured point per neuron, in voxels, which times (4, 4, 40) is
+   nanometres and lands within about 100 nm of that neuron's own traced
+   skeleton. The dots are where the cells are, not a layout.
 
 4. **Kenyon cells.** Each KC sums its own real claws — the actual projection
    neuron→KC synapses from the connectome, signed by transmitter so GABAergic
@@ -268,6 +284,7 @@ src/
   sensor.js            the 56 fixed input filters
   brain.js             the connectome brain: PN → KC → MBON, and the learning rule
   proposals.js         blob finder
+  desk.js              the fly at its desk, and the live brain view
   app.js               the page itself
 tools/
   fetch.sh             download the public inputs
