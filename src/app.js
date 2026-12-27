@@ -15,8 +15,8 @@ const el = (tag, cls, html) => {
 };
 const pct = v => (100 * v).toFixed(1) + '%';
 
-let BR, CROPS, PAGES, SKEL, META;
-let running = false, speed = 120, curve = [], lastEval = null, recent = [];
+let BR, CROPS, PAGES, META;
+let running = false, speed = 5, curve = [], lastEval = null, recent = [];
 
 // ---------------------------------------------------------------- unpacking
 async function gunzip(b64) {
@@ -87,23 +87,24 @@ async function boot() {
 
   note('loading documents', .9);
   PAGES = { img: await imageData(ASSETS.pages), meta: ASSETS.pageMeta };
-  SKEL = JSON.parse(dec.decode(await gunzip(ASSETS.skeleton)));
+  const geo = parseBrain3d(await gunzip(ASSETS.brain3d));
+  const geoMeta = JSON.parse(dec.decode(await gunzip(ASSETS.brain3dMeta)));
 
   preview();
-  buildDesk();
-  buildHero(); buildControls(); buildResults(); buildScan(); buildDraw(); buildAnat(); buildMethod();
-  evaluate(); redrawAll();
+  buildHero(); buildControls(); buildResults(); buildScan(); buildDraw(); buildMethod();
+  evaluate();
+  buildStage(geo, geoMeta);
   $('#load').remove();
 }
 
 // ---------------------------------------------------------------- training
-function trainIdx() {
-  if (!CROPS.byClass) {
-    CROPS.byClass = CLASSES.map((_, c) =>
-      [...Array(CROPS.n).keys()].filter(i => CROPS.split[i] === 0 && CROPS.label[i] === c));
-  }
-  return CROPS.byClass;
+// the marks of one split (0 training, 1 held out), listed per class
+function marksOf(split) {
+  CROPS.lists = CROPS.lists || [];
+  return CROPS.lists[split] = CROPS.lists[split] || CLASSES.map((_, c) =>
+    [...Array(CROPS.n).keys()].filter(i => CROPS.split[i] === split && CROPS.label[i] === c));
 }
+const trainIdx = () => marksOf(0);
 
 let seed = 12345;
 const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
@@ -116,21 +117,22 @@ function oneTrial(remember) {
   const ev = Array.from(BR.evidence());
   let guess = 0;
   for (let k = 1; k < CLASSES.length; k++) if (ev[k] > ev[guess]) guess = k;
+  // everything shown is what the brain did before it was corrected
+  const drive = remember && Array.from(BR.driveBuf);
   const dan = Array.from(BR.learn(c, ETA0 * Math.pow(ETA_DECAY, Math.min(1, BR.trials / PLAN))));
   recent.push(guess === c ? 1 : 0);
   if (recent.length > 120) recent.shift();
-  if (remember) last = { i, truth: c, guess, ev, dan, drive: Array.from(BR.driveBuf) };
+  if (remember) last = { i, truth: c, guess, ev, dan, drive };
   return last;
 }
 let last = null;
 
-// Show one mark without learning from it, so the panel is never blank and the
-// desk keeps working while training is paused. Its own counter, because
-// BR.trials does not move when nothing is being learned.
-let previewN = 2;
+// Show a mark without learning from it: what the desk does while training is
+// off. The mark comes from a held-out document, so this is a test, not practice.
+let previewN = 0;
 function preview() {
-  const by = trainIdx(), c = previewN++ % CLASSES.length, pool = by[c];
-  const i = pool[(rnd() * pool.length) | 0];
+  const c = previewN++ % CLASSES.length, pool = marksOf(1)[c];
+  const i = pool[(Math.random() * pool.length) | 0];
   BR.loadCode(CROPS.code[i]);
   const ev = Array.from(BR.evidence());
   let guess = 0;
@@ -159,95 +161,276 @@ function evaluate() {
   return lastEval;
 }
 
+function setRunning(v) {
+  if (v && BR.trials >= PLAN) resetBrain();
+  const start = v && !running;
+  running = v;
+  const b = $('#bTrain');
+  b.textContent = v ? 'Pause' : BR.trials >= PLAN ? 'Train again from zero' : BR.trials ? 'Keep training' : 'Train the fly';
+  b.classList.toggle('on', v);
+  if (start) {
+    if (!curve.length) curve.push([0, evaluate().bal]);
+    requestAnimationFrame(loop);
+  }
+}
+
 function loop() {
   if (!running) return;
-  const t0 = performance.now();
-  let did = 0;
-  while (did < speed && performance.now() - t0 < 12) { oneTrial(did === speed - 1 || did === 0); did++; }
-  if (BR.trials % 250 < speed) { evaluate(); curve.push([BR.trials, lastEval.bal]); }
-  redrawAll();
-  if (BR.trials >= PLAN) { running = false; evaluate(); curve.push([BR.trials, lastEval.bal]); redrawAll(); }
+  const t0 = performance.now(), before = BR.trials;
+  for (let n = 0; n < speed && BR.trials < PLAN && performance.now() - t0 < 12; n++) oneTrial(false);
+  const done = BR.trials >= PLAN;
+  if (done || ((BR.trials / 250) | 0) !== ((before / 250) | 0)) {
+    evaluate(); curve.push([BR.trials, lastEval.bal]); redrawAll();
+  }
+  showProgress();
+  if (done) { setRunning(false); sound.finish(); return; }
   requestAnimationFrame(loop);
 }
 
-function resetBrain(rewire) {
-  running = false;
+function resetBrain() {
+  setRunning(false);
   BR.reset();
-  if (rewire) { BR.shuffleKcToMbon(7); CROPS.code = CROPS.feat.map(f => BR.encode(f)); }
-  curve = []; recent = []; last = null; seed = 12345;
-  evaluate(); redrawAll();
+  curve = []; recent = []; seed = 12345;
+  evaluate(); preview(); redrawAll(); setRunning(false);
 }
 
-// ------------------------------------------------------- the fly at its desk
+// --------------------------------------------- the stage: brain, desk, sound
 // One palette, lit like a desk under a lamp, so the scene reads the same in a
 // light and a dark page.
 const PAL = {
   wall: '#141618', desk: '#4f3b2a', deskLine: 'rgba(0,0,0,.10)', deskEdge: '#38281b',
   lamp: 'rgba(255,238,195,.17)', lampOut: 'rgba(255,238,195,0)', paper: '#f6f1e6', sheetEdge: 'rgba(0,0,0,.25)',
-  printLine: '#cdc7ba', trayLine: '#8d826f', dim: '#9a9184', stampWood: '#6b4b31',
+  printLine: '#cdc7ba', dim: '#d5cdbf', stampWood: '#8a6243',
   flyBody: '#8a6436', flyBand: '#2a2118', flyThorax: '#5c4326', flyBristle: '#241c15',
   flyWing: '#e8f1f4', flyWingEdge: '#8fa6ae', flyVein: '#93a7ae', flyEye: '#bf2a1e', flyEyeHi: '#ff8468',
   flyLeg: '#2f2418', loupeRim: '#3e362e', loupeGlass: 'rgba(150,215,228,.30)',
-  brainBg: '#101113', skKC: '#482234', skMBON: '#11403b', skPN: '#1c3357',
-  skDAN: '#4a3312', skAPL: '#34312d',
-  kcOff: '#3b3431', kcOn: '#ff2d87', mbonOff: '#2c6a64', mbonOn: '#23e6cd',
-  danOn: '#ffb01f',
 };
-let desk, brainView, deskT = 0, deskExamined = 0;
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+// brighter versions of the class colours, for the dark stage
+const GLOW = ['#ff3d8b', '#19d3b8', '#ffa42b', '#8f7dff', '#c9c2b2'].map(rgb);
+const PINK = rgb('#ff3f92'), BLUE = rgb('#4f8dff'), TEAL = rgb('#2ff0d6'), AMBER = rgb('#ffb02e'), VIOLET = rgb('#8a5bff');
 
-function buildDesk() {
-  $('#desk').innerHTML = `
-  <div class="panel" style="overflow:hidden">
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
-      <div style="position:relative;line-height:0">
-        <canvas id="cDesk" style="width:100%;display:block"></canvas>
-        <span class="lab" style="position:absolute;left:12px;bottom:10px;color:#e8e2d6;line-height:1.3;background:rgba(14,13,12,.62);padding:4px 8px;border-radius:3px">THE DESK</span>
-      </div>
-      <div style="position:relative;line-height:0;border-left:1px solid var(--line)">
-        <canvas id="cBrain" style="width:100%;display:block"></canvas>
-        <span class="lab" style="position:absolute;left:12px;top:10px;color:#e8e2d6;line-height:1.3;background:rgba(14,13,12,.62);padding:4px 8px;border-radius:3px">ITS BRAIN, THIS INSTANT</span>
-      </div>
+let desk, brain3d, danGroup, kcRow, deskT = 0, examined = 0, slow = 0, lastTs = 0, memoryView = false, memoryAt = 0;
+const raster = [], sound = new Sound();
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// When each step of a trial starts and how long its pulse takes, in seconds
+// into the cycle. A real fly does all of this in a fraction of a second.
+const BEAT = { PN: [0.60, 0.60], KC: [1.10, 0.85], MBON: [2.05, 0.60], DAN: [3.22, 0.60] };
+
+function buildStage(geo, geoMeta) {
+  $('#stage').innerHTML = `
+  <div class="stage">
+    <div class="brainbox">
+      <canvas id="cBrain" tabindex="0" role="img" aria-label="Rotating 3-D view of the fly's mushroom body, lit by the current trial"></canvas>
+      <div id="marks3d"></div>
+      <div class="chips" id="kinds"></div>
+      <div class="caption" id="cap"></div>
     </div>
-  </div>
-  <p class="sub" style="margin-top:10px;max-width:72ch">Every dot on the right is one real neuron at its measured position in the
-  connectome: 2&thinsp;439 Kenyon cells, the 53 output neurons in teal, the dopaminergic neurons flashing amber as the
-  answer is marked. The lit cells are the ones that actually fired for the mark under the loupe. Nothing in this scene is
-  scripted &mdash; press <b>Train the fly</b> below and the stamps start coming out right.</p>`;
+    <div class="side">
+      <canvas id="cDesk" role="img" aria-label="A drawn fly examines a mark and stamps its answer"></canvas>
+      <ol class="steps" id="steps">
+        <li><b>Glomeruli</b><span id="s0"></span></li><li><b>Kenyon cells</b><span id="s1"></span></li>
+        <li><b>Output neurons</b><span id="s2"></span>
+          <div class="voices">${CLASSES.map((_, c) => `<small>${NICE[c]}</small><u><i id="v${c}" style="background:rgb(${GLOW[c].map(v => v * 255 | 0)})"></i></u>`).join('')}</div></li><li><b>Dopamine</b><span id="s3"></span></li>
+      </ol>
+      <div class="rasterbox"><canvas id="cRaster" role="img" aria-label="Raster of Kenyon cell firing over the last trials"></canvas>
+        <div class="tiny">Raster: each column is one mark, each point one Kenyon cell that fired. Column colour = what the mark really was.</div></div>
+    </div>
+    <div class="deck">
+      <button id="bTrain" class="go">Train the fly</button>
+      <button id="bStep">One trial</button>
+      <button id="bReset">Forget everything</button>
+      <button id="bSound" aria-pressed="false">Sound: off</button>
+      <button id="bMemory" aria-pressed="false">Show memory</button>
+      <label>speed <input id="sp" type="range" min="0" max="100" value="10"></label>
+      <span class="mono" id="tcount"></span>
+    </div>
+    <div class="progress"><i id="prog"></i></div>
+  </div>`;
 
   desk = new Desk($('#cDesk'), PAL);
-  brainView = new BrainView($('#cBrain'), SKEL, PAL, desk.W / desk.H);
-  addEventListener('resize', () => { desk.resize(); brainView.resize(); });
-  // a scene nobody is looking at should not burn a core
-  new IntersectionObserver(e => { desk.paused = !e[0].isIntersecting; },
-                           { threshold: 0 }).observe($('#desk'));
-  requestAnimationFrame(deskFrame);
+  danGroup = geoMeta.dan.map(d => {                // a dopamine neuron belongs to the outputs it contacts most
+    const n = new Float32Array(CLASSES.length);
+    for (const [m, s] of d.to) n[BR.group[m]] += s;
+    return n.indexOf(Math.max(...n));
+  });
+  const order = t => (t.startsWith('KCg') ? 0 : t.startsWith('KCap') || t.startsWith("KCa'") ? 1 : 2);
+  kcRow = new Uint16Array(BR.nK);
+  META.kcType.map((t, k) => [order(t), k]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).forEach(([, k], r) => { kcRow[k] = r; });
+  try {
+    brain3d = new Brain3D($('#cBrain'), geo, geoMeta);
+    brain3d.auto = !calm;
+    brain3d.kcX = new Float32Array(BR.nK);
+    for (let i = 0; i < geo.nN; i++) if (geo.kind[i] === KIND.KC) brain3d.kcX[geo.index[i]] = geo.soma[i * 3];
+    const xs = Array.from(brain3d.kcX).sort((a, b) => a - b), lo = xs[0], hi = xs[xs.length - 1];
+    brain3d.kcX = brain3d.kcX.map(x => (x - lo) / (hi - lo) * 2 - 1);
+    $('#marks3d').innerHTML = ['antennal lobe', 'calyx', 'lobes'].map(t => `<span>${t}</span>`).join('');
+    const C = geoMeta.count;
+    $('#kinds').innerHTML = [['PN', 'projection', BLUE], ['KC', 'Kenyon', PINK], ['MBON', 'output', TEAL], ['DAN', 'dopamine', AMBER], ['APL', 'APL', [.7, .7, .75]]]
+      .map(([k, n, c]) => `<button aria-pressed="true" data-k="${KIND[k]}"><i style="background:rgb(${c.map(v => v * 255 | 0)})"></i>${C[k].toLocaleString('en-US')} ${n}</button>`).join('');
+    $('#kinds').querySelectorAll('button').forEach(b => {
+      b.onclick = () => { const k = +b.dataset.k, v = !brain3d.shown[k]; brain3d.shown[k] = v; b.setAttribute('aria-pressed', v); };
+    });
+  } catch (e) {
+    $('#cap').textContent = 'The 3-D view is unavailable here (' + e.message + '). Everything else on the page works without it.';
+  }
+
+  $('#bTrain').onclick = () => setRunning(!running);
+  $('#bStep').onclick = () => {
+    setRunning(false); evaluate(); if (!curve.length) curve.push([0, lastEval.bal]);
+    const L = oneTrial(true); evaluate(); curve.push([BR.trials, lastEval.bal]);
+    setRunning(false); showTrial(L);
+  };
+  $('#bReset').onclick = () => { resetBrain(); showTrial(last); };
+  $('#sp').oninput = e => { speed = Math.max(1, Math.round(400 * (e.target.value / 100) ** 2)); };
+  $('#bSound').onclick = async () => {
+    const on = await sound.toggle();
+    $('#bSound').textContent = 'Sound: ' + (on ? 'on' : 'off'); $('#bSound').setAttribute('aria-pressed', on);
+  };
+  $('#bMemory').onclick = () => {
+    memoryView = !memoryView; memoryAt = 0;
+    $('#bMemory').textContent = memoryView ? 'Show activity' : 'Show memory'; $('#bMemory').setAttribute('aria-pressed', memoryView);
+    if (!memoryView && last) lightBrain(last);
+  };
+  const fit = () => { desk.resize(); if (brain3d) brain3d.resize(); drawRaster(); };
+  new ResizeObserver(fit).observe($('.stage'));
+  // a scene nobody is looking at should not burn a core, or make a sound
+  new IntersectionObserver(e => { desk.paused = !e[0].isIntersecting; }).observe($('.stage'));
+  showTrial(last);
+  requestAnimationFrame(frame);
 }
 
-function nextDeskTrial() {
-  const L = running ? oneTrial(true) : preview();
-  if (!L) return;
-  desk.setTrial({ px: CROPS.px[L.i], truth: L.truth, guess: L.guess,
-                  names: NICE, colour: COL[L.guess] });
-  desk.stamped = false;
-  deskExamined++;
-  desk.done = deskExamined;
-  brainView.fire(BR, L.guess, 0);
+// put one trial on the stage
+function showTrial(L) {
+  if (memoryView) memoryAt = 0; else lightBrain(L);
+  desk.setTrial({ px: CROPS.px[L.i], truth: L.truth, guess: L.guess, names: NICE, colour: COL[L.guess] });
+  desk.done = ++examined; desk.trialData = L; desk.cue = 0;
+  raster.push(L); if (raster.length > 60) raster.shift();
+  drawRaster(); redrawAll();
+  const n = CROPS.code[L.i].idx.length, on = BR.pn(CROPS.feat[L.i]).filter(v => v > 1).length;
+  $('#s0').textContent = `${on} of 56 above 1 Hz`;
+  $('#s1').textContent = `${n} of ${BR.nK.toLocaleString('en-US')} fire`;
+  $('#s2').textContent = BR.trials ? '…' : 'nothing learned yet';
+  CLASSES.forEach((_, c) => { $('#v' + c).style.transform = 'scaleX(0)'; });
+  $('#s3').textContent = L.dan ? '…' : 'off: this is a test';
 }
 
-function deskFrame(ts) {
+// How much of a compartment's voice is left: 1 = as strong as before learning.
+// Contrast is stretched, because learning moves the drive by tens of percent.
+const loud = d => Math.max(0, Math.min(1, (d - 0.6) / 0.45)) ** 2;
+
+// brightness of every neuron = the number the model computed for it
+function lightBrain(L) {
+  if (!brain3d) return;
+  const pn = Float32Array.from(BR.pn(CROPS.feat[L.i])), { idx, val } = CROPS.code[L.i];
+  const kc = new Float32Array(BR.nK), top = val.reduce((a, b) => Math.max(a, b), 1e-6);
+  idx.forEach((k, i) => { kc[k] = 0.3 + 0.7 * val[i] / top; });
+  brain3d.setState((kind, i) => {
+    if (kind === KIND.PN) return [...BLUE, Math.sqrt(pn[i] / R_MAX)];
+    if (kind === KIND.KC) return [...PINK, kc[i]];
+    if (kind === KIND.MBON) return [...GLOW[BR.group[i]], loud(L.drive[BR.group[i]])];
+    if (kind === KIND.DAN && L.dan) {
+      const d = L.dan[danGroup[i]];                // above baseline amber, below it violet
+      return [...(d > 0 ? AMBER : VIOLET), Math.min(1, Math.abs(d)) * (d > 0 ? 1 : 0.6)];
+    }
+    return [0, 0, 0, 0];
+  });
+}
+
+// colour every Kenyon cell by the class it has come to stand for
+function lightMemory() {
+  const { cls, depth } = BR.memory();
+  brain3d.setState((kind, i) => {
+    if (kind === KIND.KC) return [...GLOW[cls[i]], Math.min(1, depth[i] / 0.7)];
+    if (kind === KIND.MBON) return [...GLOW[BR.group[i]], 0.5];
+    return [0, 0, 0, 0];
+  });
+}
+
+const CAPTION = [
+  'The mark becomes 56 numbers and enters where smells would: projection neurons carry it from the antennal lobe to the calyx.',
+  'A few percent of the Kenyon cells fire. That small set, different for every mark, is the code. Each pulse runs down that cell\u2019s own traced axon.',
+  'Output neurons sum their Kenyon cells. Learning weakens synapses, so the answer is the compartment that goes darkest. Each colour is one compartment.',
+  'Dopamine = truth minus prediction. Amber: more than expected, weaken the active synapses. Violet: less, let them recover.',
+];
+
+function frame(ts) {
+  requestAnimationFrame(frame);
   const dt = desk.paused ? 0 : Math.min(0.05, deskT ? (ts - deskT) / 1000 : 0.016);
   deskT = ts;
-  if (!desk.paused && (!desk.trial || desk.t >= CYCLE)) nextDeskTrial();
-  if (!desk.stamped && phaseAt(desk.t)[0] === 'stamp') {
-    desk.stamped = true;
-    brainView.danFlash = 1;                       // the teaching signal arrives
-    brainView.hold = false;                       // and the code may fade now
-    desk.stack.unshift({ colour: desk.trial.colour });
-    if (desk.stack.length > 7) desk.stack.pop();
-  }
+  if (desk.paused) return;
+  if (desk.t >= CYCLE) showTrial(running ? oneTrial(true) : preview());
   desk.draw(dt);
-  brainView.draw(dt);
-  requestAnimationFrame(deskFrame);
+  const t = desk.t, L = desk.trialData, cue = (n, at) => desk.cue === n && t >= at && ++desk.cue;
+  if (cue(0, BEAT.KC[0])) {
+    const { idx, val } = CROPS.code[L.i], top = Math.max(...val);
+    sound.volley(Array.from(idx, (k, i) => ({ id: k, level: val[i] / top, type: META.kcType[k], pan: brain3d ? brain3d.kcX[k] : 0 })), BEAT.KC[1]);
+  }
+  if (cue(1, BEAT.MBON[0])) {
+    sound.outputs(L.drive.map(loud), 1.0);
+    L.drive.forEach((d, c) => { $('#v' + c).style.transform = `scaleX(${Math.min(1, d / 1.2)})`; });
+    const ok = L.guess === L.truth;
+    $('#s2').textContent = BR.trials ? `quietest: ${NICE[L.guess].toLowerCase()} ${ok ? '✓' : '✗ (really ' + NICE[L.truth].toLowerCase() + ')'}` : 'nothing learned yet: a blind guess';
+  }
+  if (cue(2, BEAT.DAN[0])) {
+    sound.stamp();
+    if (L.dan) { sound.dopamine(L.dan[L.truth]); $('#s3').textContent = `${L.dan[L.truth] >= 0 ? '+' : ''}${L.dan[L.truth].toFixed(2)} in ${NICE[L.truth].toLowerCase()}`; }
+  }
+  const step = t < BEAT.PN[0] ? -1 : t < BEAT.KC[0] ? 0 : t < BEAT.MBON[0] ? 1 : t < BEAT.DAN[0] || !L.dan ? 2 : 3;
+  [...$('#steps').children].forEach((li, i) => li.classList.toggle('now', i === step));
+  if (!brain3d) return;
+  if (memoryView) {
+    if (ts - memoryAt > 400) { memoryAt = ts; lightMemory(); }
+    brain3d.front.fill(2); brain3d.hold.fill(0.75);
+    brain3d.dim[KIND.KC] = 0.002;                 // its resting pink would read as 'signature'
+    brain3d.gain = 0.014;                         // every cell is lit at once, so each is drawn fainter
+    $('#cap').textContent = BR.trials
+      ? 'Memory: each Kenyon cell takes the colour of the class whose synapses it has weakened most; brighter = weakened more. Look at the cell bodies, the dots.'
+      : 'Memory is blank: every synapse still has the strength it started with. Train the fly and watch it fill in.';
+  } else {
+    const rest = phaseAt(t), fade = rest[0] === 'rest' ? 1 - rest[1] : 1;
+    for (const k in BEAT) {
+      brain3d.front[KIND[k]] = -0.3 + 1.6 * Math.max(0, Math.min(1, (t - BEAT[k][0]) / BEAT[k][1]));
+      brain3d.hold[KIND[k]] = 0.55 * fade;
+    }
+    brain3d.gain = 0.2; brain3d.dim[KIND.KC] = 0.016;
+    // earlier stages step back so that the current one can be seen
+    if (step >= 1) brain3d.hold[KIND.PN] *= 0.5;
+    if (step >= 2) brain3d.hold[KIND.KC] *= 0.22;
+    if (step >= 2) brain3d.hold[KIND.MBON] *= 1.6;
+    if (step === 3) brain3d.hold[KIND.DAN] *= 1.6;
+    $('#cap').textContent = CAPTION[Math.max(0, step)];
+  }
+  // slow machine: give up sharpness before smoothness
+  slow = ts - lastTs > 34 ? slow + 1 : Math.max(0, slow - 1); lastTs = ts;
+  if (slow > 40 && brain3d.maxDpr > 0.6) { brain3d.maxDpr *= 0.75; slow = 0; brain3d.resize(); }
+  brain3d.draw(dt);
+  [brain3d.meta.pnSoma, brain3d.meta.calyx, brain3d.meta.lobes].forEach((p, i) => {
+    const [x, y] = brain3d.project(p), s = $('#marks3d').children[i];
+    s.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
+  });
+}
+
+function drawRaster() {
+  const cv = $('#cRaster'), dpr = Math.min(2, devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const g = cv.getContext('2d'), step = w / 60;
+  g.scale(dpr, dpr);
+  g.fillStyle = '#0b0c10'; g.fillRect(0, 0, w, h);
+  raster.forEach((L, j) => {
+    const x = w - (raster.length - j) * step;
+    g.fillStyle = `rgb(${GLOW[L.truth].map(v => v * 255 | 0)})`;
+    g.fillRect(x, h - 3, step - 1, 3);
+    g.globalAlpha = 0.4;                          // overlaps add up, so density shows
+    CROPS.code[L.i].idx.forEach(k => g.fillRect(x, kcRow[k] / BR.nK * (h - 7), step - 1, 1));
+    g.globalAlpha = 1;
+  });
+}
+
+function showProgress() {
+  $('#tcount').textContent = BR.trials.toLocaleString('en-US') + ' / ' + PLAN.toLocaleString('en-US') + ' trials · unseen marks ' + pct(lastEval.bal);
+  $('#prog').style.width = Math.min(100, BR.trials / PLAN * 100) + '%';
 }
 
 // ---------------------------------------------------------------- hero
@@ -270,39 +453,20 @@ function buildHero() {
       <div>
         <h3 class="lab">2 439 KENYON CELLS · <span id="sparse">&nbsp;</span></h3>
         <canvas id="cKC" width="320" height="86" style="width:100%;margin-top:6px"></canvas>
-        <div class="sub">each dot is one real neuron; lit = firing now</div>
+        <div class="sub">one square per real neuron; lit = fired for this mark</div>
       </div>
       <div>
         <h3 class="lab">5 COMPARTMENTS · output and dopamine</h3>
         <div id="comp" style="margin-top:6px"></div>
       </div>
     </div>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
-      <button id="bTrain" class="go">Train the fly</button>
-      <button id="bStep">One trial</button>
-      <button id="bReset">Forget everything</button>
-      <label class="sub" style="display:flex;align-items:center;gap:8px">speed
-        <input id="sp" type="range" min="1" max="400" value="120" style="width:120px"></label>
-      <span style="flex:1"></span>
-      <span class="sub mono" id="tcount"></span>
-    </div>
   </div>
   <div class="cols" style="margin-top:4px">
-    <div class="panel pad"><div class="lab">HELD-OUT ACCURACY (balanced)</div><div class="big" id="kBal">—</div><div class="sub">chance is 20%; best possible from these 56 channels, with a perfectly fitted linear readout, is 88.5%</div></div>
+    <div class="panel pad"><div class="lab">HELD-OUT ACCURACY (balanced)</div><div class="big" id="kBal">—</div><div class="sub">chance is 20%; an ordinary linear classifier fitted to the same 56 channels reaches 88.5%</div></div>
     <div class="panel pad"><div class="lab">LAST 120 TRIALS</div><div class="big" id="kRecent">—</div><div class="sub">correct before dopamine arrived</div></div>
-    <div class="panel pad"><div class="lab">SYNAPSES CHANGED</div><div class="big" id="kSyn">—</div><div class="sub">of 31 197 Kenyon→output synapses</div></div>
+    <div class="panel pad"><div class="lab">CONNECTIONS CHANGED</div><div class="big" id="kSyn">—</div><div class="sub">of 31 197 Kenyon→output connections</div></div>
     <div class="panel pad"><div class="lab">LEARNING CURVE</div><canvas id="cCurve" width="300" height="76" style="width:100%;margin-top:4px"></canvas></div>
   </div>`;
-
-  $('#bTrain').onclick = () => {
-    running = !running;
-    $('#bTrain').textContent = running ? 'Pause' : (BR.trials ? 'Keep training' : 'Train the fly');
-    $('#bTrain').classList.toggle('on', running);
-    if (running) { if (!curve.length) curve.push([0, lastEval ? lastEval.bal : 0.2]); requestAnimationFrame(loop); }
-  };
-  $('#bStep').onclick = () => { oneTrial(true); evaluate(); curve.push([BR.trials, lastEval.bal]); redrawAll(); };
-  $('#bReset').onclick = () => { resetBrain(false); $('#bTrain').textContent = 'Train the fly'; $('#bTrain').classList.remove('on'); };
-  $('#sp').oninput = e => { speed = +e.target.value; };
 
   const c = $('#comp');
   c.innerHTML = CLASSES.map((_, i) => `
@@ -355,6 +519,8 @@ function drawCrop() {
 function drawGlom() {
   const cv = $('#cGlom'), g = cv.getContext('2d'), W = cv.width, H = cv.height;
   g.clearRect(0, 0, W, H);
+  if (!last) return;
+  BR.pn(CROPS.feat[last.i]);                       // this mark's rates, not the last one computed
   const n = 56, bw = W / n;
   let mx = 1;
   for (let i = 0; i < n; i++) mx = Math.max(mx, BR.pnRate[i]);
@@ -378,16 +544,16 @@ function drawKC() {
   g.fillStyle = cssVar('--line');
   for (let k = 0; k < BR.nK; k++)
     g.fillRect((k % cols) * sx, ((k / cols) | 0) * sy, Math.max(1, sx - .6), Math.max(1, sy - .6));
-  let mx = 1e-6;
-  for (let i = 0; i < BR.nActive; i++) mx = Math.max(mx, BR.kcRate[BR.active[i]]);
-  for (let i = 0; i < BR.nActive; i++) {
-    const k = BR.active[i];
-    g.globalAlpha = 0.35 + 0.65 * (BR.kcRate[k] / mx);
-    g.fillStyle = cssVar('--accent');
+  if (!last) return;
+  const { idx, val } = CROPS.code[last.i];         // this mark's code, not the last one computed
+  const mx = val.reduce((a, b) => Math.max(a, b), 1e-6);
+  g.fillStyle = cssVar('--accent');
+  idx.forEach((k, i) => {
+    g.globalAlpha = 0.35 + 0.65 * (val[i] / mx);
     g.fillRect((k % cols) * sx, ((k / cols) | 0) * sy, Math.max(1.2, sx - .4), Math.max(1.2, sy - .4));
-  }
+  });
   g.globalAlpha = 1;
-  $('#sparse').textContent = BR.nActive ? BR.nActive + ' firing (' + pct(BR.nActive / BR.nK) + ')' : '';
+  $('#sparse').textContent = idx.length + ' firing (' + pct(idx.length / BR.nK) + ')';
 }
 
 function drawComp() {
@@ -398,10 +564,9 @@ function drawComp() {
     $('#dv' + i).textContent = last.ev[i].toFixed(2);
     $('#dv' + i).style.color = last.dan && Math.abs(last.dan[i]) > .25 ? cssVar('--amber') : cssVar('--dim');
   }
-  const ok = last.guess === last.truth;
   $('#verdict').innerHTML = last.dan
     ? `dopamine fired in the <b style="color:${COL[last.truth]}">${NICE[last.truth].toLowerCase()}</b> compartment`
-    : 'no dopamine yet &mdash; press <b>Train the fly</b>';
+    : 'a test on an unseen document: no dopamine, nothing learned';
 }
 
 function drawCurve() {
@@ -427,7 +592,7 @@ function redrawAll() {
   let changed = 0;
   for (let i = 0; i < BR.w.length; i++) if (Math.abs(BR.w[i] - 1) > 0.02) changed++;
   $('#kSyn').textContent = changed.toLocaleString('en-US');
-  $('#tcount').textContent = BR.trials.toLocaleString('en-US') + ' / ' + PLAN.toLocaleString('en-US') + ' trials';
+  showProgress();
   if (resultsLive) drawResults();
 }
 
@@ -455,15 +620,15 @@ function buildControls() {
     while keeping every synapse count, costs almost nothing. The fly's exact wiring is not what makes this
     work &mdash; a sparse, high-dimensional expansion plus a local dopamine rule is. That matches what
     theorists have long argued about this circuit: the connections from projection neurons to Kenyon cells
-    are close to random in the animal too. The first two rows are where the real result sits: without
-    dopamine, or without an honest teaching signal, there is no learning at all.</p>`);
+    are close to random in the animal too. The two rows above it are where the learning shows: with dopamine off, or with
+    the teaching signal scrambled, accuracy stays around chance.</p>`);
   box.querySelectorAll('button[data-run]').forEach(b => {
     b.onclick = () => runControl(b.dataset.run, b);
   });
 }
 
 function runControl(key, btn) {
-  running = false;
+  setRunning(false);
   btn.disabled = true; btn.textContent = '…';
   setTimeout(() => {
     const keepW = Float32Array.from(BR.w), keepT = BR.trials, keepIdx = Uint8Array.from(BR.mIdx),
@@ -647,40 +812,6 @@ function askFly() {
       <span class="mono" style="font-size:11px">${v.toFixed(2)}</span></div>`).join('');
 }
 
-// ---------------------------------------------------------------- anatomy
-function buildAnat() {
-  const kinds = { KC: ['Kenyon cells', '#c8135f'], MBON: ['output neurons (MBON)', '#0b7d70'], PN: ['projection neurons', '#2a6fdb'], DAN: ['dopaminergic neurons', '#b06a00'], APL: ['APL, the inhibitory neuron', '#6d6a63'] };
-  $('#anat').innerHTML = `<div class="panel" style="padding:10px"><canvas id="cAnat" style="width:100%"></canvas></div>
-    <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:10px">
-    ${Object.entries(kinds).map(([k, [n, c]]) =>
-    `<span class="sub"><span style="display:inline-block;width:11px;height:3px;background:${c};vertical-align:middle"></span> ${n}</span>`).join('')}
-    </div>
-    <p class="sub" style="max-width:66ch">${SKEL.cells.length} neurons of the ${META.side} mushroom body, drawn from their traced skeletons. The dense tangle is the calyx, where projection neurons hand odour signals to Kenyon cells; the long tract running away from it is the peduncle, and the lobes at its end are where the output neurons and the dopaminergic neurons meet the Kenyon cell axons. That meeting is where this page's learning happens.</p>`;
-  const cv = $('#cAnat');
-  const draw = () => {
-    const wCss = cv.parentElement.clientWidth - 20, dpr = Math.min(2, devicePixelRatio || 1);
-    const sc = wCss / SKEL.size[0], hCss = SKEL.size[1] * sc;
-    cv.width = wCss * dpr; cv.height = hCss * dpr;
-    cv.style.height = hCss + 'px';
-    const g = cv.getContext('2d');
-    g.setTransform(dpr * sc, 0, 0, dpr * sc, 0, 0);
-    g.lineWidth = 1 / sc; g.lineJoin = 'round';
-    for (const cell of SKEL.cells) {
-      const kind = cell.tag.split(':')[0];
-      g.strokeStyle = (kinds[kind] || ['', '#888'])[1];
-      g.globalAlpha = kind === 'KC' ? .5 : .75;
-      for (const line of cell.lines) {
-        g.beginPath();
-        line.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
-        g.stroke();
-      }
-    }
-    g.globalAlpha = 1;
-  };
-  draw();
-  const ro = new ResizeObserver(draw); ro.observe(cv.parentElement);
-}
-
 // ---------------------------------------------------------------- method
 function buildMethod() {
   $('#method').innerHTML = `
@@ -688,11 +819,11 @@ function buildMethod() {
   <div class="cols" style="margin-top:14px;align-items:start">
     <div>
       <h3 style="color:var(--accent);margin-bottom:6px">The wiring is measured</h3>
-      <p class="sub">Every connection comes from FlyWire FAFB v783, the proofread electron-microscope reconstruction of an adult female fly brain, with cell types from Schlegel et al. (2024). This page holds one mushroom body: ${META.nK.toLocaleString('en-US')} Kenyon cells, ${META.nM} output neurons, ${META.nPK.toLocaleString('en-US')} projection-neuron claws and ${META.synapses.toLocaleString('en-US')} Kenyon→output synapses, plus the APL neuron's feedback. No connection was invented, added or pruned.</p>
+      <p class="sub">Every connection comes from FlyWire FAFB v783, the proofread electron-microscope reconstruction of an adult female fly brain, with cell types from Schlegel et al. (2024). This page holds one mushroom body: ${META.nK.toLocaleString('en-US')} Kenyon cells, ${META.nM} output neurons, ${META.nPK.toLocaleString('en-US')} glomerulus→Kenyon connections and ${META.synapses.toLocaleString('en-US')} Kenyon→output synapses, plus the APL neuron's feedback. No connection was invented. What was selected: Kenyon cells with input from uniglomerular projection neurons, and output neurons receiving at least 100 synapses from them.</p>
     </div>
     <div>
       <h3 style="color:var(--accent);margin-bottom:6px">The learning rule is local</h3>
-      <p class="sub">A synapse changes only when its own Kenyon cell is active and the dopaminergic neuron of its own compartment fires. Dopamine is what the teaching signal says minus what the input already predicts, so an association stops growing once it is learned, and a compartment whose expected signal fails to arrive recovers. There is no gradient, no backward pass and no optimiser anywhere in this page.</p>
+      <p class="sub">A synapse changes only when its own Kenyon cell is active and the dopaminergic neuron of its own compartment fires. Dopamine is what the teaching signal says minus what the input already predicts, so an association stops growing once it is learned, and a compartment whose expected signal fails to arrive recovers. That subtraction is computed directly here, not routed through the feedback synapses that carry it in the animal, and which compartment stands for which class is our assignment. There is no gradient, no backward pass and no optimiser anywhere in this page.</p>
     </div>
     <div>
       <h3 style="color:var(--accent);margin-bottom:6px">The front end is not learned</h3>

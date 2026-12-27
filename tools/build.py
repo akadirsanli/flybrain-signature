@@ -9,11 +9,11 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MODULES = ["sensor.js", "brain.js", "proposals.js", "desk.js", "app.js"]
+MODULES = ["sensor.js", "brain.js", "proposals.js", "desk.js", "brain3d.js", "sound.js", "app.js"]
 ASSETS = [("connectome", "connectome.bin", True), ("meta", "connectome.json", True),
           ("crops", "crops.png", False), ("cropMeta", "crops.json", True),
           ("pages", "pages.png", False), ("pageMeta", "pages.json", False),
-          ("skeleton", "skeleton.json", True)]
+          ("brain3d", "brain3d.bin", True), ("brain3dMeta", "brain3d.json", True)]
 
 
 def strip_modules(src):

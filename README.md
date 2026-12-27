@@ -1,7 +1,7 @@
 # A fly brain learns to spot a signature
 
 A real *Drosophila melanogaster* mushroom body — 2 439 Kenyon cells, 53 output
-neurons and 31 197 measured synapses, taken from the FlyWire electron-microscope
+neurons and 144 909 measured synapses between them (31 197 connections), taken from the FlyWire electron-microscope
 connectome — is trained **in your browser, live**, to tell a **signature** from
 **initials**, a **date**, a **redaction**, or ordinary **printed text** on
 scanned documents.
@@ -10,24 +10,40 @@ scanned documents.
 — or download [`index.html`](index.html) and double-click it. Press *Train the
 fly*.
 
-There is no server, no build step, no install and no network call. One 800 KB
-HTML file holds the connectome, the documents and the whole learning rule, and
+There is no server, no build step, no install and no network call. One 2.3 MB HTML file holds the connectome, the documents and the whole learning rule, and
 it works offline. No TensorFlow, no PyTorch, no gradient descent: the only thing
 that changes during training is the strength of individual Kenyon-cell→output
-synapses, under the same local, dopamine-gated rule the animal uses.
+synapses, under a local, dopamine-gated rule modelled on the animal's.
 
-![the fly at its desk, and its brain at the same instant](docs/desk.png)
+![the circuit in 3-D while the fly examines a mark](docs/stage.jpg)
 
-The fly works through the marks one at a time: it walks up, puts a loupe over
-the mark, and stamps an answer. Beside it, every dot is one real neuron at its
-**measured position in the connectome** — 2 439 Kenyon cells, the 53 output
-neurons in teal, the dopaminergic neurons flashing amber as the answer is
-marked. The lit cells are the ones that actually fired for the mark under the
-loupe, and the stamp carries the answer the brain gave *before* it was told
-anything. Nothing in the scene is scripted; it is the same trial the panel
-below it is reporting.
+The large view is the circuit itself: 2 937 neurons, **each drawn from its own
+traced skeleton** at its real position. Drag to turn it. For every mark you see,
+in order:
 
-![the live training panel](docs/hero.png)
+1. **projection neurons** (blue) carry the input from the antennal lobe,
+2. the few percent of **Kenyon cells** (pink) that fired light up, along their
+   own axons,
+3. the **output neurons**, one colour per compartment, light by how much drive
+   their compartment has left. Learning weakens synapses, so the answer is the
+   compartment that goes *darkest*,
+4. **dopamine neurons** light by the size of the prediction error: amber above
+   baseline, violet below. Only while the fly is learning.
+
+**Show memory** colours every Kenyon cell by the class whose synapses it has
+weakened most. It starts blank and fills in as you train.
+
+![what the Kenyon cells have learned](docs/memory.jpg)
+
+**Sound** (off until you press it) is made from the same numbers: a note for
+each Kenyon cell that fired, five held voices for the five compartments, of which
+the one that drops out is the answer, and a falling bass note as heavy as the
+prediction error, so it fades as the fly learns.
+
+What is staged: the fly at the desk is a drawing, the pulses are slowed so that
+they can be seen, and the notes are fitted to a scale and a beat. The shapes, the
+brightness, the loudness and the answers are not. While training is off the desk
+tests the fly on documents it never trained on, and nothing is learned.
 
 ---
 
@@ -40,7 +56,7 @@ pattern of firing neurons and a compartment of output neurons. Show it enough
 marks labelled *signature*, and the synapses carrying "signature-ish" patterns
 into the signature compartment get weaker, so that compartment goes quiet when a
 signature appears. That is learning in the full sense — the brain had never seen
-these documents, and the controls below show nothing works without it — but it
+these documents, and the controls below show accuracy stays near chance without it — but it
 is association, not comprehension.
 
 **What it does not do:** it has no concept of a person, of consent, of a name,
@@ -67,8 +83,7 @@ exact code the page runs:
 | labels shuffled | 23.7 % ± 9.7 | 18.4 | 30.6 | 15.1 | 38.0 | 16.7 |
 | KC→MBON wiring shuffled | 81.2 % ± 0.5 | 71.0 | 78.2 | 74.4 | 95.2 | 87.2 |
 
-Chance is 20 %. The best a perfectly fitted linear classifier can do from the
-same 56 input channels — the ceiling this circuit is working under — is 88.5 %.
+Chance is 20 %. For reference, an ordinary linear classifier fitted to the same 56 input channels reaches 88.5 %.
 
 All four controls are in the page itself; you can run them yourself.
 
@@ -87,9 +102,8 @@ neuron→Kenyon cell connections are close to random in the animal itself. It
 would have been convenient to leave this control out. It is in the page, with
 its own paragraph.
 
-What the first two rows show is the part that *is* load-bearing: with the
-synapses frozen, or with the teaching signal scrambled, there is no learning at
-all.
+What the two rows above it show is the part that *is* load-bearing: with the
+synapses frozen, or with the teaching signal scrambled, accuracy stays around chance.
 
 ---
 
@@ -97,8 +111,8 @@ all.
 
 | | |
 |---|---|
-| **The wiring** | Real and unmodified. Every neuron, connection and synapse count comes from FlyWire FAFB v783 (an adult female fly), with cell types from Schlegel et al. (2024). Nothing was invented, added or pruned. |
-| **The learning rule** | Real in form. A synapse weakens only when *its own* Kenyon cell is active *and* the dopaminergic neuron of *its own* compartment fires; it recovers when that neuron falls below baseline. The whole update touches only the ~80 synapses whose presynaptic cell just fired. |
+| **The wiring** | Real. Every neuron, connection and synapse count comes from FlyWire FAFB v783 (an adult female fly), with cell types from Schlegel et al. (2024). Nothing was invented. Two selections were made: Kenyon cells with input from uniglomerular projection neurons, and output neurons receiving at least 100 synapses from them. |
+| **The learning rule** | Real in form. A synapse weakens only when *its own* Kenyon cell is active *and* the dopaminergic neuron of *its own* compartment fires; it recovers when that neuron falls below baseline. One update touches only the connections of the ~170 cells that just fired, roughly 2 000 of 31 197. |
 | **The input** | **Not real.** A fly has no retina for documents and cannot read. Ink marks are turned into 56 numbers by fixed image filters, and those numbers are fed in where the 56 olfactory glomeruli would be. |
 | **The read-out** | **A simplification.** The 53 output neurons are grouped into 5 compartments, one per class. The animal's real compartments do not map onto document categories. |
 | **The task** | Real data. 2 299 scanned documents with 7 103 hand-drawn boxes (SignverOD). Scored on documents never trained on. |
@@ -152,8 +166,7 @@ page → ink blobs → 56 fixed filters → 56 PNs → 2 439 KCs → 53 MBONs �
    that sum would be before any learning — so every compartment starts at
    exactly 1.0 and no neuron wins by being large. Dopamine is *what the teaching
    signal says minus what the circuit already predicts*: a Rescorla–Wagner
-   prediction error, which in the animal reaches the dopaminergic neurons
-   through real MBON→DAN feedback edges (864 of them exist in this data). Where
+   prediction error, which the model computes directly. In the animal it is thought to reach the dopaminergic neurons through MBON→DAN feedback; 864 such connections exist in this data, but they are not simulated. Where
    KC activity and dopamine coincide the synapse is depressed; where dopamine
    falls below baseline it recovers. ([`src/brain.js`](src/brain.js))
 
@@ -165,16 +178,12 @@ the behaviour.
 
 ## Where to take this next
 
-Ranked by what the measurements say is actually worth doing. The ceiling line is
-the one to keep in mind: the brain gets 81.4 % and a perfect linear readout of
-the *same* 56 channels gets 88.5 %, so **at most ~7 points are available without
-touching the front end.** Everything above that means giving the brain better
-senses, or better data.
+Ranked by what the measurements say is actually worth doing. One line to keep in mind: the brain gets 81.4 % and a linear classifier on the *same* 56 channels gets 88.5 %, so about 7 points are known to be available without touching the front end. Going well beyond that probably means better senses, or better data.
 
 ### 1. More documents, especially the rare classes — biggest lever
 
 The whole corpus has 3 962 signature boxes but only **511 initials** and **272
-dates**, and signature↔initials is exactly the pair the brain confuses most. A
+dates**, and dates are what the brain mixes up most, with both signatures and initials. A
 few hundred well-chosen pages would move this more than any change to the
 circuit.
 
@@ -182,13 +191,13 @@ circuit.
 *Add your own documents* below. The pipeline splits train and test **by
 document**, so new pages never leak into the test set by accident.
 
-### 2. Better senses — raises the ceiling itself
+### 2. Better senses — raises the limit itself
 
-The 56 channels are the hard limit. They currently describe ink statistics;
+The 56 channels limit everything downstream. They currently describe ink statistics;
 they say little about *stroke dynamics*, which is what actually separates a
 signature from initials: loop count, curvature, how often the pen reverses,
 how many separate strokes there are, the long horizontal sweep a signature
-usually has. Add those and the 88.5 % ceiling moves.
+usually has. Add those and the 88.5 % should move.
 
 Where: [`tools/features.py`](tools/features.py) is the reference
 implementation, [`src/sensor.js`](src/sensor.js) is its port, and
@@ -208,11 +217,9 @@ it with recall of the annotated boxes at IoU ≥ 0.45, not with accuracy.
 ### 4. Both hemispheres
 
 The export currently ships the right mushroom body only.
-[`tools/export_assets.py`](tools/export_assets.py) can pack both, giving 4 824
-Kenyon cells. Measured on the current channels this was worth **nothing**
+Using both would give 4 824 Kenyon cells. Measured on the current channels this was worth **nothing**
 (82.3 % vs 82.2 %) and doubles the asset size, which is why it is off. With
-richer channels (item 2) the extra capacity may start to pay; it is one flag to
-flip and a benchmark run to check.
+richer channels (item 2) the extra capacity may start to pay; it needs a change in [`tools/export_connectome.py`](tools/export_connectome.py) and a benchmark run.
 
 ### 5. The learning schedule
 
@@ -220,7 +227,7 @@ Not retuned since the task changed. Worth a sweep:
 
 | knob | where | now | note |
 |---|---|---|---|
-| `SPARSITY` | `tools/brain.py`, `DEFAULTS` in `src/brain.js` | 0.03 | APL threshold quantile (gives ~7 % firing); the single most sensitive number |
+| `SPARSITY` | `tools/brain.py`, `DEFAULTS` in `src/brain.js` | 0.03 | APL threshold quantile (gives ~7 % firing) |
 | `W_MAX` | same | 2.5 | above 1 because KC→MBON plasticity is bidirectional |
 | `V_SCALE` | same | 0.35 | depression that counts as a fully learned association |
 | `ETA0`, `ETA_DECAY` | `src/app.js`, `tools/benchmark.mjs` | 0.3, 0.15 | learning rate and its decay over the run |
@@ -278,20 +285,22 @@ anything you would not publish.
 ## Repository layout
 
 ```
-index.html             the deliverable: one file, no dependencies, ~800 KB
+index.html             the deliverable: one file, no dependencies, 2.3 MB
 src/
   index.html           page shell and styles
   sensor.js            the 56 fixed input filters
   brain.js             the connectome brain: PN → KC → MBON, and the learning rule
   proposals.js         blob finder
-  desk.js              the fly at its desk, and the live brain view
+  desk.js              the fly at its desk
+  brain3d.js           the 3-D view of the circuit (plain WebGL 2)
+  sound.js             the trial as sound (Web Audio)
   app.js               the page itself
 tools/
   fetch.sh             download the public inputs
   prepare_pages.py     decode SignverOD into page rasters
   import_documents.py  add your own labelled documents
   export_connectome.py FlyWire tables → connectome JSON
-  pick_skeletons.py    choose neurons for the anatomical drawing
+  export_brain3d.py    every neuron's skeleton → the 3-D view
   features.py          reference implementation of sensor.js
   brain.py             reference implementation of brain.js (NumPy)
   make_dataset.py      cut and label training crops
@@ -322,6 +331,7 @@ python3 tools/export_connectome.py data ds/connectome.json
 python3 tools/make_dataset.py data ds          # -> ds/marks.npz
 python3 tools/features.py ds                   # 56 channels -> ds/feat.npz
 python3 tools/export_assets.py data ds assets
+python3 tools/export_brain3d.py data ds/connectome.json assets   # downloads 2 937 skeletons
 python3 tools/build.py assets index.html
 
 python3 test/test_sensor.py ds/feat.npz        # all four should print OK
@@ -351,7 +361,7 @@ most of it downloading and decoding page images.
   proposes are marks the brain never sees.
 * 81 % balanced accuracy on five classes means roughly one mark in five is
   called wrong, and the two classes a document reviewer would care most about —
-  signature versus initials — are exactly the pair it confuses most.
+  signature versus initials — are among those it mixes up.
 * **This is a demonstration of a learning circuit, not a document-control tool.**
   Do not put it in a process where a wrong answer matters.
 
@@ -369,4 +379,4 @@ most of it downloading and decoding page images.
   Aso & Rubin, eLife 5 (2016).
 
 Code in this repository: MIT. The data it is built from keeps its own licence;
-none of it is redistributed here.
+`index.html` embeds a small part of it: the wiring and simplified skeletons of this circuit, the cut-out marks, and four sample pages.

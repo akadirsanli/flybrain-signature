@@ -22,9 +22,6 @@ curl -# -L -o so/0.parquet https://huggingface.co/datasets/ondrs/signverod/resol
 curl -# -L -o so/1.parquet https://huggingface.co/datasets/ondrs/signverod/resolve/main/data/train-00001-of-00002.parquet
 
 echo
-echo "Optional, only for the anatomical drawing: skeletons of individual neurons."
-echo "tools/pick_skeletons.py chooses which ones and writes sksel.json, then:"
-echo '  xargs -P 8 -I{} curl -s -o sk/{}.swc \'
-echo '    https://storage.googleapis.com/flywire-data/codex/skeletons/fafb/lod1/{}.swc < skids.txt'
+echo "The neuron skeletons for the 3-D view are fetched by tools/export_brain3d.py."
 echo
 echo "Done. Next: python3 tools/prepare_pages.py $OUT"

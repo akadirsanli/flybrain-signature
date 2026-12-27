@@ -7,7 +7,8 @@ Writes:
   crops.png       1-bit sprite sheet of real marks cut from the documents
   crops.json      the label and source page of every crop in the sprite
   pages.png       a few whole documents, for the page scan
-  skeleton.json   real neuron skeletons, projected to 2-D, for the drawing
+
+The 3-D skeletons are packed separately, by tools/export_brain3d.py.
 """
 import json
 import os
@@ -109,118 +110,6 @@ def pack_pages(raw, ds, out, want=4):
     print(f"pages.png {os.path.getsize(out + '/pages.png')//1024} KB  {len(chosen)} documents")
 
 
-def neuron_points(raw, conn, lo, sc):
-    """Where every neuron of the circuit sits, in the skeleton's own 2-D frame.
-
-    The annotation table gives one point on each neuron in voxels; times
-    (4, 4, 40) that is nanometres, the same units as the skeletons, and it lands
-    within about 100 nm of a skeleton node. So these are real positions, not a
-    layout: the dots in the page are where the cells actually are.
-    """
-    import pandas as pd
-    ann = pd.read_csv(f"{raw}/Supplemental_file1_neuron_annotations.tsv", sep="\t",
-                      low_memory=False, usecols=["root_id", "pos_x", "pos_y", "pos_z",
-                                                 "cell_class", "side"])
-    ann["root_id"] = ann.root_id.astype(str)
-    xyz = ann.set_index("root_id")[["pos_x", "pos_y", "pos_z"]]
-    h = next(x for x in conn["halves"] if x["side"] == SIDE)
-
-    def project(ids):
-        v = xyz.reindex(ids).values.astype(float) * np.array([4.0, 4.0, 40.0])
-        out, miss = [], 0
-        for p in v:
-            if np.isnan(p[0]):
-                out.append(None)
-                miss += 1
-            else:
-                out.append([round((p[0] - lo[0]) * sc), round((p[2] - lo[2]) * sc)])
-        return out, miss
-
-    kc, miss_kc = project(h["kc"])
-    mbon, miss_m = project([m["id"] for m in h["mbon"]])
-    side = ann[(ann.side == SIDE) & (ann.cell_class.isin(["DAN", "MBON"]))]
-    dan, _ = project(list(side[side.cell_class == "DAN"].root_id))
-    if miss_kc or miss_m:
-        print(f"  (no position for {miss_kc} KCs and {miss_m} MBONs)")
-    return dict(kc=kc, mbon=mbon, dan=[d for d in dan if d])
-
-
-def pack_skeletons(raw, out, conn, step=10, keep=60, min_len=4, min_step=9.0):
-    """Real neuron skeletons -> simplified 2-D polylines, for the anatomical drawing."""
-    sel = json.load(open(f"{raw}/sksel.json"))
-    want, seen = {"KC": 26, "MBON": 10, "PN": 10, "DAN": 4, "APL": 1}, {}
-    picked = []
-    for rid, tag in sel:                               # a few of each cell type
-        kind = tag.split(":")[0]
-        if kind not in want or seen.get(kind, 0) >= want[kind]:
-            continue
-        seen[kind] = seen.get(kind, 0) + 1
-        picked.append((rid, tag))
-        if len(picked) >= keep:
-            break
-    cells = []
-    for rid, tag in picked:
-        path = f"{raw}/sk/{rid}.swc"
-        if not os.path.exists(path) or os.path.getsize(path) < 500:
-            continue
-        pos, par = {}, {}
-        for line in open(path):
-            if line.startswith("#"):
-                continue
-            f = line.split()
-            if len(f) >= 7:
-                pos[int(f[0])] = (float(f[2]), float(f[3]), float(f[4]))
-                par[int(f[0])] = int(f[6])
-        kids = {}
-        for n, p in par.items():
-            kids.setdefault(p, []).append(n)
-        lines = []
-        for root in [n for n, p in par.items() if p not in pos]:
-            stack = [(root, [pos[root]])]
-            while stack:
-                n, acc = stack.pop()
-                ks = kids.get(n, [])
-                if not ks:
-                    lines.append(acc)
-                    continue
-                for j, k in enumerate(ks):
-                    stack.append((k, acc + [pos[k]] if j == 0 else [pos[n], pos[k]]))
-        out_lines = []
-        for seg in lines:
-            s = seg[::step] + ([seg[-1]] if len(seg) > 1 else [])
-            if len(s) > 1:
-                out_lines.append(s)
-        if out_lines:
-            cells.append(dict(id=rid, tag=tag, lines=out_lines))
-    pts = np.array([p for c in cells for l in c["lines"] for p in l])
-    lo, hi = pts.min(0), pts.max(0)
-    sc = 1000.0 / (hi - lo).max()
-
-    def simplify(line):
-        """Project to 2-D and drop points closer together than min_step."""
-        out, last = [], None
-        for p in line:
-            q = (round((p[0] - lo[0]) * sc), round((p[2] - lo[2]) * sc))
-            if last is None or abs(q[0] - last[0]) + abs(q[1] - last[1]) >= min_step:
-                out.append(list(q))
-                last = q
-        if len(out) > 1 and out[-1] != list(q):
-            out.append(list(q))
-        return out
-
-    res = []
-    for c in cells:
-        lines = [s for s in (simplify(l) for l in c["lines"]) if len(s) >= min_len]
-        if lines:
-            res.append(dict(tag=c["tag"], lines=lines))
-    doc = dict(cells=res, size=[round((hi[0] - lo[0]) * sc), round((hi[2] - lo[2]) * sc)])
-    doc.update(neuron_points(raw, conn, lo, sc))
-    json.dump(doc, open(f"{out}/skeleton.json", "w"))
-    print(f"skeleton.json {os.path.getsize(out + '/skeleton.json')//1024} KB  "
-          f"{len(res)} drawn neurons, {sum(len(l) for c in res for l in c['lines'])} points, "
-          f"{len(doc['kc'])} KC + {len(doc['mbon'])} MBON + {len(doc['dan'])} DAN positions")
-
-
 if __name__ == "__main__":
     raw, ds, out = sys.argv[1:4]
     os.makedirs(out, exist_ok=True)
@@ -228,4 +117,3 @@ if __name__ == "__main__":
     pack_connectome(conn, out)
     pack_crops(ds, out)
     pack_pages(raw, ds, out)
-    pack_skeletons(raw, out, conn)

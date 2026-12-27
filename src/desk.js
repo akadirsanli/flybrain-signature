@@ -1,20 +1,17 @@
-// The fly at its desk, and the brain inside its head.
-//
-// Both canvases are driven by real trials: the mark on the sheet is the crop
-// the brain is being shown, the lit dots are the Kenyon cells that actually
-// fired for it, and the stamp carries the answer the brain gave before it was
-// told anything. Nothing here is scripted.
+// The fly at its desk. The mark on the sheet is the crop the brain is being
+// shown and the stamp is the answer the brain gave, before it was told anything.
+// The fly itself is a drawing: a real one does not own a loupe.
 
-const PHASE = [                       // one trial, in seconds
-  ['walk', 0.55],                     // cross the sheet to the next mark
-  ['look', 0.60],                     // loupe down, brain lights up
-  ['decide', 0.35],                   // the answer settles
-  ['stamp', 0.55],                    // stamp down, dopamine arrives
-  ['rest', 0.25],
+export const PHASE = [                // one trial, in seconds
+  ['walk', 0.60],                     // cross the sheet to the next mark
+  ['look', 1.50],                     // loupe down: glomeruli, then Kenyon cells
+  ['decide', 0.70],                   // the output neurons, and so the answer
+  ['stamp', 1.00],                    // stamp down; dopamine, if it is learning
+  ['rest', 0.45],
 ];
-const CYCLE = PHASE.reduce((a, p) => a + p[1], 0);
+export const CYCLE = PHASE.reduce((a, p) => a + p[1], 0);
 
-function phaseAt(t) {
+export function phaseAt(t) {
   let acc = 0;
   for (const [name, dur] of PHASE) {
     if (t < acc + dur) return [name, (t - acc) / dur];
@@ -22,20 +19,19 @@ function phaseAt(t) {
   }
   return ['rest', 1];
 }
-const ease = u => u * u * (3 - 2 * u);
-const clamp01 = u => (u < 0 ? 0 : u > 1 ? 1 : u);
+export const ease = u => u * u * (3 - 2 * u);
+export const clamp01 = u => (u < 0 ? 0 : u > 1 ? 1 : u);
 
 // ---------------------------------------------------------------- the desk
 export class Desk {
   constructor(canvas, palette) {
     this.cv = canvas;
     this.pal = palette;
-    this.W = 1000;
-    this.H = 430;
+    this.W = 600; this.H = 335;      // what is shown of the 1000 x 430 scene
+    this.ox = 215; this.oy = 95;
     this.t = 0;
     this.trial = null;      // {px, truth, guess, names, colours}
     this.done = 0;
-    this.stack = [];        // the last few stamped marks, piling up in the tray
     this.resize();
   }
 
@@ -61,8 +57,8 @@ export class Desk {
     if (!this.paused) this.t += dt;
     const [phase, u] = phaseAt(this.t);
     const g = this.cv.getContext('2d');
-    g.setTransform(this.sc * this.dpr, 0, 0, this.sc * this.dpr, 0, 0);
-    g.clearRect(0, 0, this.W, this.H);
+    const k = this.sc * this.dpr;
+    g.setTransform(k, 0, 0, k, -this.ox * k, -this.oy * k);
     const P = this.pal;
 
     this.drawDesk(g);
@@ -70,7 +66,7 @@ export class Desk {
     const mb = this.markBox;
 
     // the fly walks in from the right and settles just past the mark
-    const home = mb.x + mb.w + 42;
+    const home = mb.x + mb.w - 18;
     let fx = home, lean = 0, loupe = 0;
     if (phase === 'walk') { fx = home + 200 * (1 - ease(u)); }
     else if (phase === 'look') { lean = ease(u); loupe = ease(u); }
@@ -78,25 +74,25 @@ export class Desk {
     else if (phase === 'stamp') { lean = 1 - ease(u) * 0.6; loupe = 1 - ease(u); }
     else { fx = home + 200 * ease(u); }
 
-    this.drawTray(g);
     if (phase === 'stamp') this.drawStamp(g, u, mb);
-    this.drawFly(g, fx, mb.y + mb.h + 18, phase, u, lean, loupe);
+    this.drawFly(g, fx, mb.y + mb.h - 18, phase, u, lean, loupe);
     if (phase === 'stamp' && u > 0.42) this.drawVerdict(g, mb, (u - 0.42) / 0.58);
+    if (phase === 'rest') this.drawVerdict(g, mb, 1);
     this.drawCounter(g);
   }
 
   drawDesk(g) {
-    const P = this.pal, H = this.H;
-    g.fillStyle = P.wall; g.fillRect(0, 0, this.W, H);
-    g.fillStyle = P.desk; g.fillRect(0, 108, this.W, H - 108);
+    const P = this.pal, W = 1000, H = 430;
+    g.fillStyle = P.wall; g.fillRect(0, 0, W, H);
+    g.fillStyle = P.desk; g.fillRect(0, 108, W, H - 108);
     g.strokeStyle = P.deskLine; g.lineWidth = 1;
     for (let y = 150; y < H; y += 34) {           // wood grain
       g.beginPath();
-      for (let x = 0; x <= this.W; x += 20)
+      for (let x = 0; x <= W; x += 20)
         g.lineTo(x, y + Math.sin((x + y) / 90) * 3);
       g.stroke();
     }
-    g.fillStyle = P.deskEdge; g.fillRect(0, 104, this.W, 5);
+    g.fillStyle = P.deskEdge; g.fillRect(0, 104, W, 5);
     // a lamp cone from the top left
     const grd = g.createLinearGradient(140, 0, 420, H);
     grd.addColorStop(0, P.lamp); grd.addColorStop(1, P.lampOut);
@@ -154,33 +150,10 @@ export class Desk {
     g.restore();
   }
 
-  drawTray(g) {
-    const P = this.pal;
-    g.save();
-    g.translate(828, 190);
-    for (let i = 0; i < this.stack.length; i++) {
-      const s = this.stack[i], y = -i * 4;
-      g.fillStyle = P.paper;
-      g.fillRect(-62 + (i % 3) * 2, y, 124, 32);
-      g.fillStyle = s.colour;
-      g.fillRect(-56 + (i % 3) * 2, y + 22, 40, 5);
-      g.fillStyle = P.printLine;
-      g.fillRect(-56 + (i % 3) * 2, y + 7, 70, 5);
-    }
-    g.strokeStyle = P.trayLine; g.lineWidth = 3;
-    g.beginPath();
-    g.moveTo(-74, -6); g.lineTo(-74, 40); g.lineTo(74, 40); g.lineTo(74, -6);
-    g.stroke();
-    g.fillStyle = P.dim; g.font = '600 13px Inter,sans-serif'; g.textAlign = 'center';
-    g.fillText('done', 0, 62);
-    g.restore();
-    g.textAlign = 'left';
-  }
-
   drawStamp(g, u, mb) {
     const P = this.pal;
-    const drop = u < 0.42 ? ease(u / 0.42) : 1 - ease(clamp01((u - 0.42) / 0.5)) * 0.9;
-    const y = mb.y - 128 + drop * 104;
+    const drop = u < 0.42 ? ease(u / 0.42) : 1 - ease(clamp01((u - 0.5) / 0.45));
+    const y = mb.y - 260 + drop * 236;
     const col = this.trial ? this.trial.colour : P.dim;
     g.save();
     g.translate(mb.x + mb.w / 2, y);
@@ -213,10 +186,11 @@ export class Desk {
   }
 
   drawCounter(g) {
+    const H0 = this.H - 12;
     g.fillStyle = this.pal.dim;
     g.font = '600 13px ui-monospace,monospace';
     g.fillText(this.done.toLocaleString('en-US') +
-               (this.done === 1 ? ' mark examined' : ' marks examined'), 22, 32);
+               (this.done === 1 ? ' mark examined' : ' marks examined'), this.ox + 12, this.oy + H0);
   }
 
   // ---- the fly itself ----------------------------------------------------
@@ -231,14 +205,15 @@ export class Desk {
 
     g.save();
     g.translate(x, groundY + bob);
-    g.scale(-1, 1);                                // face left, towards the mark
+    // drawn facing left, towards the mark; it turns round to leave
+    if (phase === 'rest') g.scale(-1, 1);
 
     g.save(); g.scale(1, 0.22);                    // shadow on the paper
     g.fillStyle = 'rgba(0,0,0,.20)';
     g.beginPath(); g.arc(14, (2 - bob) / 0.22, 52, 0, 7); g.fill();
     g.restore();
 
-    g.rotate(-lean * 0.3);
+    g.rotate(-lean * 0.1);
     this.drawLegs(g, step, walking, lean, bob);
 
     // wings, held back over the abdomen
@@ -375,144 +350,5 @@ export class Desk {
         g.beginPath(); g.moveTo(bx, by); g.lineTo(bx + 5, by - 4); g.stroke();
       }
     });
-  }
-}
-
-// ------------------------------------------------------- the brain, live
-export class BrainView {
-  /** aspect: the shape to crop to, so this sits level with the desk beside it. */
-  constructor(canvas, skel, palette, aspect = 1000 / 430) {
-    this.cv = canvas;
-    this.sk = skel;
-    this.pal = palette;
-    // Frame the mushroom body itself: the Kenyon cells and the output neurons
-    // among them, with a margin, rather than the whole brain the skeletons
-    // happen to cross.
-    const pts = skel.kc.filter(Boolean);
-    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-    for (const [x, y] of pts) {
-      if (x < x0) x0 = x; if (x > x1) x1 = x;
-      if (y < y0) y0 = y; if (y > y1) y1 = y;
-    }
-    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-    let w = (x1 - x0) * 1.5, h = (y1 - y0) * 1.18;
-    if (w / h < aspect) w = h * aspect; else h = w / aspect;
-    this.ox = cx - w / 2;
-    this.oy = cy - h / 2;
-    this.W = w;
-    this.H = h;
-    this.lit = new Float32Array(skel.kc.length);   // glow per Kenyon cell, decays
-    this.mbonLit = new Float32Array(skel.mbon.length);
-    this.danFlash = 0;
-    this.resize();
-  }
-
-  resize() {
-    const dpr = Math.min(2, devicePixelRatio || 1);
-    const w = this.cv.clientWidth || 600;
-    this.sc = w / this.W;
-    this.cv.width = Math.round(w * dpr);
-    this.cv.height = Math.round(this.H * this.sc * dpr);
-    this.cv.style.height = this.H * this.sc + 'px';
-    this.dpr = dpr;
-    this._bg = null;
-  }
-
-  /** brain: the live Brain; group: winning compartment; dopamine: 0..1.
-   *  The code stays lit while the mark is being examined (hold), then fades. */
-  fire(brain, group, dopamine) {
-    this.hold = true;
-    for (let i = 0; i < brain.nActive; i++) {
-      const k = brain.active[i];
-      if (k < this.lit.length) this.lit[k] = 1;
-    }
-    for (let m = 0; m < this.mbonLit.length; m++)
-      if (brain.group[m] === group) this.mbonLit[m] = 1;
-    this.danFlash = Math.max(this.danFlash, dopamine);
-  }
-
-  background(g) {
-    // the skeletons never move, so draw them once into an offscreen canvas
-    const c = document.createElement('canvas');
-    c.width = this.cv.width; c.height = this.cv.height;
-    const b = c.getContext('2d');
-    b.setTransform(this.sc * this.dpr, 0, 0, this.sc * this.dpr,
-                   -this.ox * this.sc * this.dpr, -this.oy * this.sc * this.dpr);
-    const P = this.pal;
-    const col = { KC: P.skKC, MBON: P.skMBON, PN: P.skPN, DAN: P.skDAN, APL: P.skAPL };
-    b.lineWidth = 1 / this.sc;
-    b.lineJoin = 'round';
-    for (const cell of this.sk.cells) {
-      b.strokeStyle = col[cell.tag.split(':')[0]] || P.skAPL;
-      for (const line of cell.lines) {
-        b.beginPath();
-        line.forEach(([x, y], i) => (i ? b.lineTo(x, y) : b.moveTo(x, y)));
-        b.stroke();
-      }
-    }
-    return c;
-  }
-
-  draw(dt) {
-    const g = this.cv.getContext('2d');
-    const P = this.pal;
-    if (!this._bg) this._bg = this.background(g);
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.fillStyle = P.brainBg;
-    g.fillRect(0, 0, this.cv.width, this.cv.height);
-    g.drawImage(this._bg, 0, 0);
-    g.setTransform(this.sc * this.dpr, 0, 0, this.sc * this.dpr,
-                   -this.ox * this.sc * this.dpr, -this.oy * this.sc * this.dpr);
-
-    const decay = this.hold ? 1 : Math.pow(0.1, dt);
-    this.danFlash *= Math.pow(0.05, dt);
-
-    // every Kenyon cell, at its measured position
-    const kc = this.sk.kc;
-    g.fillStyle = P.kcOff;
-    for (let i = 0; i < kc.length; i++) {
-      const p = kc[i];
-      if (!p || this.lit[i] > 0.04) continue;
-      g.fillRect(p[0] - 0.8, p[1] - 0.8, 1.6, 1.6);
-    }
-    for (let i = 0; i < kc.length; i++) {
-      const p = kc[i];
-      if (!p || this.lit[i] <= 0.04) continue;
-      const a = this.lit[i];
-      g.globalAlpha = 0.25 * a;
-      g.fillStyle = P.kcOn;
-      g.beginPath(); g.arc(p[0], p[1], 5.5, 0, 7); g.fill();
-      g.globalAlpha = Math.min(1, 0.45 + a);
-      g.beginPath(); g.arc(p[0], p[1], 2.1, 0, 7); g.fill();
-      this.lit[i] *= decay;
-    }
-    g.globalAlpha = 1;
-
-    // dopaminergic neurons flash when the teaching signal arrives
-    if (this.danFlash > 0.02) {
-      g.fillStyle = P.danOn;
-      g.globalAlpha = this.danFlash;
-      for (const p of this.sk.dan) {
-        g.beginPath(); g.arc(p[0], p[1], 3.4, 0, 7); g.fill();
-      }
-      g.globalAlpha = 1;
-    }
-
-    // output neurons: the compartment that answered lights up
-    for (let m = 0; m < this.sk.mbon.length; m++) {
-      const p = this.sk.mbon[m];
-      if (!p) continue;
-      const a = this.mbonLit[m];
-      if (a > 0.04) {
-        g.globalAlpha = 0.3 * a;
-        g.fillStyle = P.mbonOn;
-        g.beginPath(); g.arc(p[0], p[1], 13, 0, 7); g.fill();
-        g.globalAlpha = 1;
-        this.mbonLit[m] *= decay;
-      }
-      g.fillStyle = a > 0.04 ? P.mbonOn : P.mbonOff;
-      g.beginPath(); g.arc(p[0], p[1], a > 0.04 ? 4.6 : 3.2, 0, 7); g.fill();
-    }
-    g.globalAlpha = 1;
   }
 }

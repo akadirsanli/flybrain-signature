@@ -202,6 +202,28 @@ export class Brain {
     return this.evid;
   }
 
+  // what each Kenyon cell has learned: the class whose synapses it has weakened
+  // most, and by how much more than its average synapse
+  memory() {
+    const cls = new Uint8Array(this.nK), depth = new Float32Array(this.nK);
+    const sum = new Float32Array(this.nC), n = new Float32Array(this.nC);
+    for (let k = 0; k < this.nK; k++) {
+      sum.fill(0); n.fill(0);
+      for (let p = this.mOff[k]; p < this.mOff[k + 1]; p++) {
+        const c = this.group[this.mIdx[p]];
+        sum[c] += this.w[p] * this.mW[p]; n[c] += this.mW[p];
+      }
+      let mean = 0, seen = 0, low = 1e9;
+      for (let c = 0; c < this.nC; c++) if (n[c] > 0) {
+        const w = sum[c] / n[c];
+        mean += w; seen++;
+        if (w < low) { low = w; cls[k] = c; }
+      }
+      depth[k] = seen ? mean / seen - low : 0;
+    }
+    return { cls, depth };
+  }
+
   classify(x) {
     this.code(x);
     const e = this.evidence();

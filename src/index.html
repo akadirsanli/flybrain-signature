@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Signature spotting fly brain</title>
-<meta name="claude:search" content="A fruit fly's mushroom body, wired from the FlyWire connectome, learns live in the browser to tell a handwritten signature from initials, a date, a redaction or printed text on scanned documents. Watch Kenyon cells fire, dopamine neurons report prediction error, and KC-to-MBON synapses weaken trial by trial. Includes honest controls: switch the plasticity off or shuffle the labels and accuracy falls to chance.">
+<meta name="claude:search" content="A fruit fly's mushroom body, wired from the FlyWire connectome, learns live in the browser to tell a handwritten signature from initials, a date, a redaction or printed text on scanned documents. A dark, glowing 3-D view of every neuron in the circuit lights up trial by trial, with optional sound made from the firing, beside a drawn fly stamping documents. Includes honest controls: switch the plasticity off or shuffle the labels and accuracy falls to chance.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -71,6 +71,38 @@ th{font-weight:500;color:var(--dim);font-size:12px}
 #load{position:fixed;inset:0;background:var(--ink);color:var(--bg);display:grid;place-content:center;
   text-align:center;z-index:9;gap:10px;font:500 14px Inter}
 #load .bar{width:min(70vw,320px);background:#3a362e}
+/* the stage is always dark: it is a view into a brain, not a page */
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 380px;background:#07080b;color:#e9e6df;border:1px solid #23262d;border-radius:6px;overflow:hidden}
+.brainbox{position:relative;min-height:clamp(380px,64vh,660px);overflow:hidden}
+.brainbox canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:pan-y}
+.brainbox canvas:active{cursor:grabbing}
+.brainbox canvas:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+#marks3d{position:absolute;inset:0;pointer-events:none}
+#marks3d span{position:absolute;left:0;top:0;font-size:12px;color:#fff;text-shadow:0 0 6px #000,0 0 3px #000;opacity:.85}
+.chips{position:absolute;left:10px;top:10px;right:10px;display:flex;flex-wrap:wrap;gap:6px}
+.chips button{min-height:32px;padding:4px 9px;font-size:12px;background:rgba(10,12,16,.7);color:#e9e6df;border-color:#30343d}
+.chips button[aria-pressed=false]{opacity:.45}
+.chips i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.caption{position:absolute;left:14px;right:14px;bottom:12px;max-width:60ch;font-size:14px;line-height:1.45;text-shadow:0 0 8px #000,0 0 3px #000}
+.side{display:flex;flex-direction:column;border-left:1px solid #23262d}
+#cDesk{width:100%}
+.steps{list-style:none;margin:0;padding:8px 14px;font-size:13px;display:grid;gap:2px}
+.voices{flex-basis:100%;display:grid;grid-template-columns:84px 1fr;gap:3px 10px;align-items:center;color:#a7a59f}
+.voices small{font-size:12px}.voices u{height:5px;background:#1a1d25;border-radius:3px;overflow:hidden}
+.voices i{display:block;height:100%;transform-origin:left;transition:transform .35s}
+.steps li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;padding:6px 8px;border-radius:4px;color:#a7a59f}
+.steps b{font-weight:500}.steps span{text-align:right;font-variant-numeric:tabular-nums}
+.steps .now{background:#1a1d25;color:#fff}
+.rasterbox{padding:0 14px 12px;flex:1;display:flex;flex-direction:column}
+#cRaster{width:100%;flex:1 1 110px;min-height:110px;height:110px;border-radius:3px}
+.tiny{font-size:12px;line-height:1.4;color:#a7a59f;margin-top:6px}
+.deck{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 14px;border-top:1px solid #23262d;font-size:13px}
+.deck button:not(.go){background:#14171d;color:#e9e6df;border-color:#30343d}
+.deck button[aria-pressed=true],.deck button.go.on{background:#e9e6df;color:#14171d;border-color:#e9e6df}
+.deck label{display:flex;align-items:center;gap:8px}
+.deck .mono{margin-left:auto}
+.progress{grid-column:1/-1;height:3px;background:#1a1d25}.progress i{display:block;height:100%;width:0;background:var(--accent)}
+@media(max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}.side{border-left:0;border-top:1px solid #23262d}.deck .mono{margin-left:0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -81,8 +113,8 @@ th{font-weight:500;color:var(--dim);font-size:12px}
   <div class="wrap">
     <span class="tag">FlyWire FAFB v783 · live in this page</span>
     <h1>A fly brain learns to<br>spot a signature</h1>
-    <p class="lede">The mushroom body of a female <i>Drosophila melanogaster</i>, wired from the electron-microscope connectome &mdash; 2&thinsp;439 Kenyon cells, 53 output neurons, 144&thinsp;909 real synapses &mdash; is trained here, in front of you, on scanned documents. It has to say whether a mark is a <b>signature</b>, <b>initials</b>, a <b>date</b>, a <b>redaction</b>, or just <b>printed text</b>. Learning happens the way it happens in the animal: dopamine weakens the synapses that were active, and nothing else changes.</p>
-    <div id="desk" style="margin-top:24px"></div>
+    <p class="lede">The mushroom body of a female <i>Drosophila melanogaster</i>, wired from the electron-microscope connectome &mdash; 2&thinsp;439 Kenyon cells, 53 output neurons, 144&thinsp;909 real synapses &mdash; is trained here, in front of you, on scanned documents. It has to say whether a mark is a <b>signature</b>, <b>initials</b>, a <b>date</b>, a <b>redaction</b>, or just <b>printed text</b>. Learning happens the way it happens in the animal: dopamine changes the synapses that were active, and nothing else changes.</p>
+    <div id="stage" style="margin-top:24px"></div>
     <div id="hero" class="grid" style="margin-top:22px"></div>
   </div>
 </section>
@@ -121,9 +153,13 @@ th{font-weight:500;color:var(--dim);font-size:12px}
 
 <section class="band">
   <div class="wrap">
-    <h2>The wiring is real</h2>
-    <p class="lede">Every neuron below was traced from electron-microscope images of one fly brain. These are the actual skeletons, drawn from their coordinates.</p>
-    <div id="anat" style="margin-top:16px"></div>
+    <h2>What you are seeing and hearing</h2>
+    <div class="cols" style="margin-top:14px">
+      <div><h3>Measured</h3><p class="sub">Every shape in the 3-D view. Each of the neurons is its own skeleton, traced from electron-microscope images, at its real position. Small twigs were trimmed so that the page stays one file. Nothing was drawn by hand.</p></div>
+      <div><h3>Computed, live</h3><p class="sub">Every brightness. Projection neurons: firing rate. Kenyon cells: the sparse code. Output neurons: the summed drive of their compartment, compared with before learning. Dopamine neurons: the prediction error of the compartment they contact most, and only while the fly is learning.</p></div>
+      <div><h3>Heard</h3><p class="sub">One note per Kenyon cell that fired, louder if it fired harder, higher for a different cell type, left or right by where its cell body sits. Five held voices are the five compartments: the one that drops out is the answer. The falling bass is the prediction error, so it fades as the fly learns.</p></div>
+      <div><h3>Our staging</h3><p class="sub">The fly at the desk is a drawing. Pulses are slowed enormously so you can follow them, the notes are fitted to a scale and a beat, and the chord at the end of a run is only there to say it is over. The APL neuron is drawn but not lit, because the model applies its inhibition without giving it a firing rate.</p></div>
+    </div>
   </div>
 </section>
 
